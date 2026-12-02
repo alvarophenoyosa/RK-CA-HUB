@@ -656,7 +656,7 @@ function startQuiz(){
 }
 
 function renderQuestionContent(value){
- var lines=String(value==null?"":value).replaceAll("\r","").split("\n"),out=[],i=0;
+ var raw=String(value==null?"":value).replaceAll("\r",""),accountingHeader=/\bAssets\s+Liabilities\s*$/i.test(raw),lines=raw.replace(/\s+Assets\s+Liabilities\s*$/i,"").split("\n"),out=[],i=0;
  function splitCells(line){
   if(line.includes("|"))return line.split("|").map(function(x){return x.trim()}).filter(Boolean);
   if(line.includes("\t"))return line.split("\t").map(function(x){return x.trim()}).filter(Boolean);
@@ -675,6 +675,7 @@ function renderQuestionContent(value){
   }
   out.push('<p>'+esc(line)+'</p>');i++;
  }
+ if(accountingHeader)out.push('<div class="question-table-wrap"><table class="question-table"><tr><th>Assets</th><th>Liabilities</th></tr></table></div>');
  return '<div class="question-content">'+out.join("")+'</div>';
 }
 function renderQuestionOption(q,opt){
