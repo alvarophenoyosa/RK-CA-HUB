@@ -1329,7 +1329,10 @@ async function rkOpenNote(id){var n=rkSharedNotes.find(function(x){return x.id==
 async function rkDeleteNote(id){if(!accountProfile||accountProfile.role!=="admin")throw new Error("Admin access required.");var n=rkSharedNotes.find(function(x){return x.id===id});if(!n)return;if(!confirm("Delete this note for all members?"))return;var d=await cloudSync.client.from("rk_admin_notes").delete().eq("id",id);if(d.error)throw d.error;await cloudSync.client.storage.from("rk-admin-notes").remove([n.object_path]);await rkLoadNotes();rkNoteViewer="";renderStudy();toast("RK Note deleted.")}
 var rkBaseRenderStudy=renderStudy;
 renderStudy=function(){
- if(activeStudyTab==="rk-notes"){document.getElementById("appView").innerHTML='<div class="view">'+rkNotesView()+'</div>';updateHeader();return}
+ if(activeStudyTab==="rk-notes"){
+  var nav='<div class="pill-row" style="margin-bottom:16px">'+[["library","Study library"],["rk-notes","RK | NOTES"],["ai","AI Study Buddy"],["syllabus","Syllabus"],["topics","Topic tracker"],["iqgame","IQ Game"],["formulas","Formula bank"],["tools","Calculators & tools"],["mistakes","Mistakes bank"]].map(function(t){return '<button class="pill '+(t[0]==="rk-notes"?"active":"")+'" data-action="study-tab" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join("")+'</div>';
+  document.getElementById("appView").innerHTML='<div class="view">'+nav+rkNotesView()+'</div>';updateHeader();return
+ }
  rkBaseRenderStudy();
  var bar=document.querySelector("#appView .pill-row");if(bar&&!bar.querySelector('[data-tab="rk-notes"]')){var b=document.createElement("button");b.className="pill";b.dataset.action="study-tab";b.dataset.tab="rk-notes";b.textContent="RK | NOTES";bar.appendChild(b)}
  var myTab=document.querySelector('#appView [data-tab="my-pdfs"]');if(myTab&&(!accountProfile||accountProfile.role!=="admin"))myTab.remove();
@@ -1339,6 +1342,8 @@ renderStudy=function(){
  }
  if(activeStudyTab==="ai"){var keyLabel=Array.from(document.querySelectorAll("#appView label")).find(function(x){return /GROQ API KEY/.test(x.textContent)});if(keyLabel){var keyBox=keyLabel.closest(".form-grid");if(keyBox)keyBox.remove()}var setup=document.querySelector("#appView .notice.cyan");if(setup&&/Groq AI setup/.test(setup.textContent))setup.remove()}
 };
+var rkBaseEnterAccount=enterAccountApp;
+enterAccountApp=async function(load){await rkBaseEnterAccount(load);if(accountProfile&&accountProfile.status==="active"){rkLoadNotes().catch(function(e){console.warn(e)});rkLoadExams().catch(function(e){console.warn(e)})}};
 async function rkLoadExams(){var r=await rkCall("rk-exams",{action:"list"});rkScheduledList=r.exams||[]}
 function rkExamAdminUI(){
  return '<section class="panel" style="margin-top:16px"><div class="eyebrow">EXAM CONTROL</div><h2>Schedule mock for all active members</h2><p class="small muted">One common exam is assigned to every active student. Each account receives one attempt only.</p><form id="rkExamForm"><div class="form-grid"><div class="field"><label>EXAM TITLE</label><input id="rkExamTitle" required maxlength="120" placeholder="PRC 1 Weekly Mock"></div><div class="field"><label>SUBJECT</label><select id="rkExamSubject"><option value="prc1-fa">PRC 1</option><option value="prc2-qa">PRC 2</option><option value="prc3-bei">PRC 3</option></select></div><div class="field"><label>STARTS AT</label><input id="rkExamStart" type="datetime-local" required></div><div class="field"><label>ENDS AT</label><input id="rkExamEnd" type="datetime-local" required></div><div class="field"><label>DURATION (MIN)</label><input id="rkExamDuration" type="number" min="1" max="240" value="45"></div><div class="field"><label>QUESTION COUNT</label><select id="rkExamCount"><option>20</option><option>30</option><option>50</option><option>75</option><option>100</option></select></div><div class="field full"><label>INSTRUCTIONS</label><input id="rkExamInstructions" maxlength="2000"></div></div><div class="actions"><button class="btn primary" type="submit">Schedule for all members →</button></div></form><div id="rkExamAdminList" class="small muted">Loading scheduled exams…</div></section>';
