@@ -1282,6 +1282,113 @@ function renderSpeedRun(){
 }
 function finishSpeedRun(){if(speedRunTicker)clearInterval(speedRunTicker);speedRunTicker=null;var run=speedRun,qs=run.questions.map(function(id){return allQuestions().find(function(q){return q.id===id})}).filter(Boolean),correct=qs.filter(function(q){return answersEqual(run.answers[q.id],q.answer)}).length,pct=qs.length?Math.round(correct/qs.length*100):0,marks=correct*2;qs.forEach(function(q){var picked=run.answers[q.id];if(answersEqual(picked,q.answer))return;var existing=state.mistakes.find(function(m){return m.questionId===q.id});var item={questionId:q.id,subject:q.subject,chapter:q.chapter,question:q.question,options:q.options,correctIndex:q.answer,correctAnswer:formatAnswer(q,q.answer),userAnswer:formatAnswer(q,picked),userPicked:picked,source:"speedrun",explanation:q.explanation||"",lastWrong:new Date().toISOString(),count:1};if(existing){existing.count=(existing.count||1)+1;existing.lastWrong=item.lastWrong;existing.userAnswer=item.userAnswer;existing.userPicked=picked;existing.source="speedrun";if(!existing.explanation)existing.explanation=item.explanation}else state.mistakes.unshift(item)});state.mistakes=state.mistakes.slice(0,500);var record={id:"speed-"+Date.now(),subject:run.subject,chapter:run.from+" → "+run.to,correct:correct,total:qs.length,pct:pct,seconds:run.seconds,date:todayISO(),dateLabel:new Date().toLocaleString(),questionIds:qs.map(function(q){return q.id}),speedRun:true,marks:marks,passed:marks>50};state.history.unshift(record);state.history=state.history.slice(0,300);saveState();speedRun=null;saveSpeedRun();pageShell('<section class="panel speedrun-screen"><div class="eyebrow">SPEED RUN COMPLETE</div><h2 style="font-size:28px;margin:10px 0">'+marks+' / '+(qs.length*2)+' marks</h2><div class="progress-ring" style="--p:'+pct+'%"><strong>'+pct+'%</strong></div><h3 style="margin:16px 0;color:'+(marks>50?"var(--green)":"var(--danger)")+'">'+(marks>50?"PASS — GREAT RUN!":"NOT PASSED — KEEP PRACTISING")+'</h3><p class="muted">'+correct+' correct out of '+qs.length+' · '+duration(run.seconds)+' elapsed · 2 marks per MCQ</p><div class="actions"><button class="btn primary" data-action="go-mock">Back to Mock Lab</button><button class="btn ghost" data-action="go-study">Review in Study</button></div></section>');toast("Speed Run complete: "+marks+" / "+(qs.length*2)+" marks. "+(marks>50?"PASS":"KEEP PRACTISING"))}
 window.addEventListener("resize",function(){if(cloudPdfResizeTimer)clearTimeout(cloudPdfResizeTimer);cloudPdfResizeTimer=setTimeout(function(){if(cloudPdfDocument&&currentPage==="study"&&activeStudyTab==="my-pdfs")renderCloudPdfPage()},180)});
+
+/* RK Admin publishing + scheduled exams + server-side AI */
+try{localStorage.removeItem("rkca-groq-api-key-v1")}catch(e){}
+var rkSharedNotes=[],rkNoteViewer="",rkScheduledList=[],rkActiveExam=null,rkActiveAttempt=null,rkExamAnswers={},rkExamClock=0,rkExamTicker=null;
+async function rkCall(fn,payload){
+ var s=await ensureSupabaseClient().auth.getSession(),token=s.data.session&&s.data.session.access_token;if(!token)throw new Error("Sign in again.");
+ var cfg=cloudConfig(),r=await fetch(cfg.url.replace(/\/$/,"")+"/functions/v1/"+fn,{method:"POST",headers:{"Content-Type":"application/json","apikey":cfg.key,"Authorization":"Bearer "+token},body:JSON.stringify(payload||{})}),d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.error||"Request failed.");return d;
+}
+async function rkAI(messages){var r=await rkCall("rk-study-ai",{messages:messages});return String(r.content||"")}
+askStudyAI=async function(){
+ var q=String((document.getElementById("studyAIQuestion")||{}).value||studyAIDraft||"").trim(),mode=(document.getElementById("studyAIMode")||{}).value||"simple";
+ if(!q){toast("Write your question first.");return}if(studyAILoading)return;
+ var modes={simple:"Explain simply with an analogy.",step:"Break it into clear numbered steps.",worked:"Show a complete worked example.",quiz:"Explain then ask one check question.",exam:"Use CA-PRC exam style."};
+ studyAIDraft=q;studyAIChat.push({role:"user",text:q});studyAIHistory.push({role:"user",parts:[{text:"Style: "+(modes[mode]||modes.simple)+"\n"+q}]});studyAILoading=true;studyAIError="";renderStudy();
+ var messages=[{role:"system",content:"You are RK Study Buddy, an expert patient CA-PRC tutor. PRC 1 is Financial Accounting, PRC 2 is Quantitative Analysis including financial maths and statistics, and PRC 3 is Business Insights and Economics. Explain accurately, show steps, do not invent ICAP sources. Use readable plain-text formulas, not raw LaTeX."}].concat(studyAIHistory.map(function(m){return {role:m.role==="model"?"assistant":m.role,content:(m.parts||[]).map(function(p){return p.text||""}).join("\n")}}));
+ try{var answer=await rkAI(messages);studyAIHistory.push({role:"model",parts:[{text:answer}]});studyAIChat.push({role:"assistant",text:answer});studyAIDraft="";while(studyAIHistory.length>20){studyAIHistory.splice(0,2);studyAIChat.splice(0,2)}}catch(e){studyAIHistory.pop();studyAIChat.pop();studyAIError=e.message||"AI request failed"}finally{studyAILoading=false;if(currentPage==="study"&&activeStudyTab==="ai")renderStudy()}
+};
+explainMistake=async function(id){
+ var m=state.mistakes.find(function(x){return x.questionId===id});if(!m)return;if(studyAILoading)return;
+ studyAILoading=true;activeStudyTab="mistakes";renderStudy();
+ var prompt="Explain this CA-PRC MCQ accurately. Subject: "+subj(m.subject).name+"; Chapter: "+m.chapter+"; Question: "+m.question+"; Options: "+(m.options||[]).join(" | ")+"; Correct answer: "+m.correctAnswer+". Explain the concept, reasoning and common trap.";
+ try{m.explanation=await rkAI([{role:"system",content:"You are a precise CA-PRC tutor. Do not invent official citations."},{role:"user",content:prompt}]);m.aiExplainedAt=new Date().toISOString();saveState();toast("Explanation saved.")}catch(e){studyAIError=e.message||"AI failed";toast(studyAIError)}finally{studyAILoading=false;renderStudy()}
+};
+async function rkLoadNotes(){var r=await cloudSync.client.from("rk_admin_notes").select("id,subject,title,original_name,object_path,size_bytes,created_at").order("created_at",{ascending:false});if(r.error)throw r.error;rkSharedNotes=r.data||[]}
+function rkNotesView(){
+ var admin=accountProfile&&accountProfile.role==="admin";
+ var rows=rkSharedNotes.map(function(n){return '<div class="file-card"><div class="row-icon">PDF</div><div class="row-main"><strong>'+esc(n.title)+'</strong><small>'+esc(n.subject)+' · '+esc(n.original_name)+' · '+sizeText(Number(n.size_bytes)||0)+'</small></div><button class="btn sm primary" data-action="rk-note-open" data-id="'+n.id+'">Read here</button>'+(admin?'<button class="btn sm danger" data-action="rk-note-delete" data-id="'+n.id+'">Delete</button>':"")+'</div>'}).join("");
+ var form=admin?'<div class="notice cyan">Only RK Admin can publish or delete notes. Every active member can read published files.</div><div class="form-grid"><div class="field"><label>NOTE TITLE</label><input id="rkNoteTitle" maxlength="140" placeholder="e.g. PRC 1 — Adjustments Notes"></div><div class="field"><label>SUBJECT</label><select id="rkNoteSubject"><option>PRC 1</option><option>PRC 2</option><option>PRC 3</option></select></div><div class="field full"><label>PDF FILE (MAX 50 MB)</label><input id="rkNoteFile" type="file" accept="application/pdf,.pdf"></div></div><div class="actions"><button class="btn primary" data-action="rk-note-upload">＋ Publish RK Note</button></div>':"";
+ var viewer=rkNoteViewer?'<section class="panel"><div class="panel-head"><h3>PDF Reader</h3><button class="btn sm ghost" data-action="rk-note-close">Close</button></div><iframe title="RK Notes PDF" src="'+esc(rkNoteViewer)+'#toolbar=1&navpanes=0" style="width:100%;height:78vh;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe></section>':"";
+ return '<section class="panel"><div class="eyebrow">ADMIN-PUBLISHED STUDY MATERIAL</div><h2>RK | NOTES</h2><p class="muted">Shared PRC notes published by RK Admin. Student accounts have read-only access.</p>'+form+'<div class="section-title"><div><h3>Published notes</h3><p>'+rkSharedNotes.length+' shared PDFs</p></div></div><div class="grid" style="gap:9px">'+(rows||empty("No notes published yet","RK Admin has not uploaded any notes."))+'</div></section>'+viewer;
+}
+async function rkUploadNote(){
+ if(!accountProfile||accountProfile.role!=="admin")throw new Error("Admin access required.");
+ var file=(document.getElementById("rkNoteFile")||{}).files?.[0],title=String((document.getElementById("rkNoteTitle")||{}).value||"").trim(),subject=(document.getElementById("rkNoteSubject")||{}).value||"PRC 1";
+ if(!file||!(file.type==="application/pdf"||/\.pdf$/i.test(file.name)))throw new Error("Choose a PDF file.");
+ if(file.size>52428800)throw new Error("PDF must be 50 MB or smaller.");
+ var path="notes/"+cloudSync.user.id+"/"+Date.now()+"_"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+ var up=await cloudSync.client.storage.from("rk-admin-notes").upload(path,file,{contentType:"application/pdf",upsert:false});if(up.error)throw up.error;
+ var ins=await cloudSync.client.from("rk_admin_notes").insert({subject:subject,title:title||file.name.replace(/\.pdf$/i,""),original_name:file.name,object_path:path,size_bytes:file.size,created_by:cloudSync.user.id});
+ if(ins.error){await cloudSync.client.storage.from("rk-admin-notes").remove([path]);throw ins.error}
+ await rkLoadNotes();renderStudy();toast("RK Note published to all active members.");
+}
+async function rkOpenNote(id){var n=rkSharedNotes.find(function(x){return x.id===id});if(!n)return;var r=await cloudSync.client.storage.from("rk-admin-notes").createSignedUrl(n.object_path,3600);if(r.error)throw r.error;rkNoteViewer=r.data.signedUrl;renderStudy()}
+async function rkDeleteNote(id){if(!accountProfile||accountProfile.role!=="admin")throw new Error("Admin access required.");var n=rkSharedNotes.find(function(x){return x.id===id});if(!n)return;if(!confirm("Delete this note for all members?"))return;var d=await cloudSync.client.from("rk_admin_notes").delete().eq("id",id);if(d.error)throw d.error;await cloudSync.client.storage.from("rk-admin-notes").remove([n.object_path]);await rkLoadNotes();rkNoteViewer="";renderStudy();toast("RK Note deleted.")}
+var rkBaseRenderStudy=renderStudy;
+renderStudy=function(){
+ if(activeStudyTab==="rk-notes"){document.getElementById("appView").innerHTML='<div class="view">'+rkNotesView()+'</div>';updateHeader();return}
+ rkBaseRenderStudy();
+ var bar=document.querySelector("#appView .pill-row");if(bar&&!bar.querySelector('[data-tab="rk-notes"]')){var b=document.createElement("button");b.className="pill";b.dataset.action="study-tab";b.dataset.tab="rk-notes";b.textContent="RK | NOTES";bar.appendChild(b)}
+ var myTab=document.querySelector('#appView [data-tab="my-pdfs"]');if(myTab&&(!accountProfile||accountProfile.role!=="admin"))myTab.remove();
+ if(!accountProfile||accountProfile.role!=="admin"){
+  document.querySelectorAll('#appView [data-action="upload-pdf"],#appView [data-action="clear-imported-pdfs"]').forEach(function(x){x.remove()});
+  document.querySelectorAll("#appView .panel").forEach(function(p){var h=p.querySelector("h2");if(h&&h.textContent.indexOf("My personal study vault")>=0)p.remove()});
+ }
+ if(activeStudyTab==="ai"){var keyLabel=Array.from(document.querySelectorAll("#appView label")).find(function(x){return /GROQ API KEY/.test(x.textContent)});if(keyLabel){var keyBox=keyLabel.closest(".form-grid");if(keyBox)keyBox.remove()}var setup=document.querySelector("#appView .notice.cyan");if(setup&&/Groq AI setup/.test(setup.textContent))setup.remove()}
+};
+async function rkLoadExams(){var r=await rkCall("rk-exams",{action:"list"});rkScheduledList=r.exams||[]}
+function rkExamAdminUI(){
+ return '<section class="panel" style="margin-top:16px"><div class="eyebrow">EXAM CONTROL</div><h2>Schedule mock for all active members</h2><p class="small muted">One common exam is assigned to every active student. Each account receives one attempt only.</p><form id="rkExamForm"><div class="form-grid"><div class="field"><label>EXAM TITLE</label><input id="rkExamTitle" required maxlength="120" placeholder="PRC 1 Weekly Mock"></div><div class="field"><label>SUBJECT</label><select id="rkExamSubject"><option value="prc1-fa">PRC 1</option><option value="prc2-qa">PRC 2</option><option value="prc3-bei">PRC 3</option></select></div><div class="field"><label>STARTS AT</label><input id="rkExamStart" type="datetime-local" required></div><div class="field"><label>ENDS AT</label><input id="rkExamEnd" type="datetime-local" required></div><div class="field"><label>DURATION (MIN)</label><input id="rkExamDuration" type="number" min="1" max="240" value="45"></div><div class="field"><label>QUESTION COUNT</label><select id="rkExamCount"><option>20</option><option>30</option><option>50</option><option>75</option><option>100</option></select></div><div class="field full"><label>INSTRUCTIONS</label><input id="rkExamInstructions" maxlength="2000"></div></div><div class="actions"><button class="btn primary" type="submit">Schedule for all members →</button></div></form><div id="rkExamAdminList" class="small muted">Loading scheduled exams…</div></section>';
+}
+async function rkCreateExam(form){
+ var subject=document.getElementById("rkExamSubject").value,count=Number(document.getElementById("rkExamCount").value),pool=questionsFor(subject).filter(function(q){return !q.multiSelect&&!Array.isArray(q.answer)}).slice().sort(function(){return Math.random()-.5}).slice(0,count);
+ if(!pool.length)throw new Error("Question bank is still loading for this subject.");
+ var start=document.getElementById("rkExamStart").value,end=document.getElementById("rkExamEnd").value;if(!start||!end)throw new Error("Set the exam start and end times.");
+ var payload={action:"create",title:document.getElementById("rkExamTitle").value,subject:subject,starts_at:new Date(start).toISOString(),ends_at:new Date(end).toISOString(),duration_minutes:Number(document.getElementById("rkExamDuration").value),instructions:document.getElementById("rkExamInstructions").value,questions:pool.map(function(q){return {id:q.id,chapter:q.chapter,question:q.question,options:q.options,answer:q.answer}})};
+ await rkCall("rk-exams",payload);await rkLoadExams();form.reset();toast("Scheduled mock assigned to all active members.");
+ var box=document.getElementById("rkExamAdminList");if(box)box.textContent=rkScheduledList.length+" scheduled exam(s) created.";
+}
+function rkExamAdminReports(){return rkCall("rk-exams",{action:"reports"}).then(function(r){return r.reports||[]})}
+function rkExamArea(){
+ if(rkActiveExam)return rkExamScreen();
+ var admin=accountProfile&&accountProfile.role==="admin";
+ var rows=rkScheduledList.map(function(e){var a=e.attempt,now=Date.now(),open=now>=new Date(e.starts_at).getTime()&&now<=new Date(e.ends_at).getTime(),status=a&&a.status==="completed"?"COMPLETED":a&&a.status==="in_progress"?"IN PROGRESS":open?"OPEN":"SCHEDULED";return '<div class="list-row"><div class="row-icon">EX</div><div class="row-main"><strong>'+esc(e.title)+'</strong><small>'+esc(subj(e.subject).name)+' · '+esc(new Date(e.starts_at).toLocaleString())+' · '+e.duration_minutes+' min</small></div><span class="tag '+(status==="COMPLETED"?"green":"")+'">'+status+'</span>'+(admin?"":a&&a.status==="completed"?'<span class="small muted">'+a.score_pct+'% · '+a.correct_count+'/'+a.total_count+'</span>':open?'<button class="btn sm primary" data-action="rk-exam-start" data-id="'+e.id+'">Start</button>':"")+'</div>'}).join("");
+ return '<section class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="eyebrow">ASSIGNED TO ALL ACTIVE MEMBERS</div><h2>Scheduled Mock Exams</h2><p class="small muted">Once submitted, the exam is locked as COMPLETED and cannot be repeated.</p></div><button class="btn sm ghost" data-action="rk-exam-refresh">Refresh</button></div>'+(rows||empty("No scheduled mocks","Your admin has not scheduled an exam yet."))+'</section>';
+}
+function rkExamScreen(){var qs=rkActiveExam.questions,q=qs[rkActiveExam.index],opts=q.options.map(function(o,i){return '<button class="option '+(rkExamAnswers[q.id]===i?"selected":"")+'" data-action="rk-exam-answer" data-index="'+i+'"><span class="letter">'+String.fromCharCode(65+i)+'</span><span>'+esc(o)+'</span></button>'}).join("");return '<section class="panel"><div class="panel-head"><div><div class="eyebrow">SCHEDULED MOCK · ONE ATTEMPT</div><h2>'+esc(rkActiveExam.title)+'</h2><div class="small muted">'+esc(subj(rkActiveExam.subject).name)+' · '+(rkActiveExam.index+1)+' / '+qs.length+'</div></div><div><div class="eyebrow">TIME LEFT</div><div class="timer-big" id="rkExamClock">'+duration(rkExamClock)+'</div></div></div><div class="bar"><span style="width:'+Math.round((rkActiveExam.index+1)/qs.length*100)+'%"></span></div><h3 class="question-text">'+esc(q.question)+'</h3>'+opts+'<div class="actions" style="justify-content:space-between"><button class="btn ghost" data-action="rk-exam-prev" '+(rkActiveExam.index===0?"disabled":"")+'>Previous</button><span class="tag">'+Object.keys(rkExamAnswers).length+'/'+qs.length+' answered</span><button class="btn primary" data-action="rk-exam-next">'+(rkActiveExam.index===qs.length-1?"Submit exam":"Next")+'</button></div><p class="small muted">Submitted exams are permanently marked COMPLETED.</p></section>'}
+async function rkStartExam(id){
+ var r=await rkCall("rk-exams",{action:"start",exam_id:id});rkActiveExam=r.exam;rkActiveAttempt=r.attempt;rkActiveExam.index=0;rkExamAnswers={};try{var saved=JSON.parse(localStorage.getItem("rk-exam-"+id)||"{}");if(saved.attempt_id===r.attempt.id)rkExamAnswers=saved.answers||{}}catch(e){}
+ rkExamClock=Math.max(0,Math.floor((new Date(r.attempt.started_at).getTime()+r.exam.duration_minutes*60000-Date.now())/1000));if(rkExamTicker)clearInterval(rkExamTicker);rkExamTicker=setInterval(function(){rkExamClock=Math.max(0,rkExamClock-1);var n=document.getElementById("rkExamClock");if(n)n.textContent=duration(rkExamClock);if(rkExamClock<=0){clearInterval(rkExamTicker);rkExamTicker=null;rkSubmitExam()}},1000);renderMock();
+}
+async function rkSubmitExam(){
+ if(!rkActiveExam||!rkActiveAttempt)return;if(rkExamTicker)clearInterval(rkExamTicker);rkExamTicker=null;
+ var r=await rkCall("rk-exams",{action:"submit",exam_id:rkActiveExam.id,attempt_id:rkActiveAttempt.id,answers:rkExamAnswers});localStorage.removeItem("rk-exam-"+rkActiveExam.id);rkActiveExam=null;rkActiveAttempt=null;rkExamAnswers={};await rkLoadExams();renderMock();toast("Submitted — status is COMPLETED.");
+}
+var rkBaseRenderMock=renderMock;
+renderMock=function(){if(rkActiveExam){pageShell(rkExamScreen());return}rkBaseRenderMock();var box=document.getElementById("appView");if(box)box.insertAdjacentHTML("afterbegin",rkExamArea())};
+var rkBaseRenderAdmin=renderAdminPanel;
+renderAdminPanel=function(){rkBaseRenderAdmin();var box=document.getElementById("appView");if(!box)return;box.insertAdjacentHTML("beforeend",'<section class="panel" style="margin-top:16px"><div class="eyebrow">SHARED STUDY MATERIALS</div><h2>RK | NOTES</h2><p class="small muted">Publish PDFs for every active member. Students have read-only access.</p><button class="btn primary" data-action="rk-admin-notes">Manage RK | NOTES →</button></section>'+rkExamAdminUI());rkLoadExams().then(function(){var n=document.getElementById("rkExamAdminList");if(n)n.textContent=rkScheduledList.length+" scheduled exam(s)"}).catch(function(e){var n=document.getElementById("rkExamAdminList");if(n)n.textContent=e.message||"Could not load exams."})};
+var rkBaseHandleAction=handleAction;
+handleAction=function(el){
+ var a=el.dataset.action;
+ if(a==="study-tab"&&el.dataset.tab==="rk-notes"){activeStudyTab="rk-notes";rkLoadNotes().then(renderStudy).catch(function(e){toast(e.message||"Could not load notes")});return}
+ if(a==="rk-note-upload"){rkUploadNote().catch(function(e){toast(e.message||"Upload failed")});return}
+ if(a==="rk-note-open"){rkOpenNote(el.dataset.id).catch(function(e){toast(e.message||"Could not open note")});return}
+ if(a==="rk-note-delete"){rkDeleteNote(el.dataset.id).catch(function(e){toast(e.message||"Delete failed")});return}
+ if(a==="rk-note-close"){rkNoteViewer="";renderStudy();return}
+ if(a==="rk-admin-notes"){activeStudyTab="rk-notes";showPage("study");rkLoadNotes().then(renderStudy);return}
+ if(a==="rk-exam-refresh"){rkLoadExams().then(renderMock).catch(function(e){toast(e.message)});return}
+ if(a==="rk-exam-start"){rkStartExam(el.dataset.id).catch(function(e){toast(e.message||"Could not start exam")});return}
+ if(a==="rk-exam-answer"&&rkActiveExam){var q=rkActiveExam.questions[rkActiveExam.index];rkExamAnswers[q.id]=Number(el.dataset.index);localStorage.setItem("rk-exam-"+rkActiveExam.id,JSON.stringify({attempt_id:rkActiveAttempt.id,answers:rkExamAnswers}));renderMock();return}
+ if(a==="rk-exam-next"&&rkActiveExam){if(rkActiveExam.index===rkActiveExam.questions.length-1){if(confirm("Submit now? This exam will be locked as COMPLETED."))rkSubmitExam().catch(function(e){toast(e.message||"Submit failed")})}else{rkActiveExam.index++;renderMock()}return}
+ if(a==="rk-exam-prev"&&rkActiveExam){rkActiveExam.index=Math.max(0,rkActiveExam.index-1);renderMock();return}
+ return rkBaseHandleAction(el);
+};
+document.addEventListener("submit",function(e){if(e.target.id==="rkExamForm"){e.preventDefault();rkCreateExam(e.target).catch(function(x){toast(x.message||"Could not schedule exam")})}});
+
 function init(){
  resetAccidentalPdfImportsOnce();
  ensureSyllabusTopics();
