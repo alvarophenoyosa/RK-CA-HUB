@@ -271,6 +271,43 @@ body[data-theme="classic"] .inline-ai-explain{background:#e9efdf;border-color:#a
 body[data-theme="classic"] .inline-ai-explain .inline-ai-heading{color:#285d45}
 body[data-theme="white"] .inline-ai-explain{background:#e8f5f7;border-color:#a8d5df}
 body[data-theme="white"] .inline-ai-explain .inline-ai-heading{color:#155f78}
+
+/* Unified Study Buddy typography: match the PRC formula cards and keep prose light. */
+.study-ai-text,.inline-ai-explain .inline-ai-answer{
+ font-family:Georgia,"Times New Roman",serif!important;
+ font-size:14px!important;font-weight:400!important;line-height:1.82!important;
+ letter-spacing:.005em;color:var(--text)!important;
+}
+.study-ai-text strong,.inline-ai-explain .inline-ai-answer strong{
+ font-weight:650!important;color:var(--cyan)!important;
+}
+.study-ai-text h3,.study-ai-text h4,.inline-ai-explain .inline-ai-answer h3,.inline-ai-explain .inline-ai-answer h4{
+ font-family:Georgia,"Times New Roman",serif!important;font-weight:650!important;
+ color:var(--cyan)!important;letter-spacing:0!important;
+}
+.study-ai-text .fraction,.inline-ai-explain .inline-ai-answer .fraction{
+ display:inline-flex;vertical-align:middle;flex-direction:column;text-align:center;
+ line-height:1.18;margin:0 .18em;font-weight:600;color:var(--green)
+}
+.study-ai-text .fraction>span:first-child,.inline-ai-explain .inline-ai-answer .fraction>span:first-child{
+ border-bottom:1px solid currentColor;padding:0 .28em .14em
+}
+.study-ai-text .fraction>span:last-child,.inline-ai-explain .inline-ai-answer .fraction>span:last-child{padding:.14em .28em 0}
+.study-ai-text sup,.study-ai-text sub,.inline-ai-explain .inline-ai-answer sup,.inline-ai-explain .inline-ai-answer sub{font-size:.72em;line-height:0}
+.study-ai-text .math-line,.inline-ai-explain .inline-ai-answer .math-line{
+ display:inline-block;margin:5px 0;padding:5px 9px;border-radius:7px;
+ background:var(--panel2);color:var(--green);font-weight:650
+}
+body[data-theme="classic"] .study-ai-text strong,body[data-theme="classic"] .inline-ai-explain .inline-ai-answer strong,
+body[data-theme="classic"] .study-ai-text h3,body[data-theme="classic"] .study-ai-text h4,
+body[data-theme="classic"] .inline-ai-explain .inline-ai-answer h3,body[data-theme="classic"] .inline-ai-explain .inline-ai-answer h4{color:#31594b!important}
+body[data-theme="classic"] .study-ai-text .fraction,body[data-theme="classic"] .inline-ai-explain .inline-ai-answer .fraction{color:#31594b}
+body[data-theme="classic"] .study-ai-text .math-line,body[data-theme="classic"] .inline-ai-explain .inline-ai-answer .math-line{background:#eae0c8;color:#31594b}
+body[data-theme="white"] .study-ai-text strong,body[data-theme="white"] .inline-ai-explain .inline-ai-answer strong,
+body[data-theme="white"] .study-ai-text h3,body[data-theme="white"] .study-ai-text h4,
+body[data-theme="white"] .inline-ai-explain .inline-ai-answer h3,body[data-theme="white"] .inline-ai-explain .inline-ai-answer h4{color:#155f78!important}
+body[data-theme="white"] .study-ai-text .fraction,body[data-theme="white"] .inline-ai-explain .inline-ai-answer .fraction{color:#155f78}
+body[data-theme="white"] .study-ai-text .math-line,body[data-theme="white"] .inline-ai-explain .inline-ai-answer .math-line{background:#e8f2f7;color:#155f78}
 </style>
 </head>
 <body>
@@ -1374,8 +1411,8 @@ async function explainQuestionInline(q,picked,targetId,button){
  target.innerHTML='<div class="inline-ai-status">Working through the question and checking the reasoning…</div>';
  var prompt="A student answered this CA-PRC multiple-choice question incorrectly. Teach the student kindly and accurately, step by step. Subject: "+subj(q.subject).name+". Chapter: "+(q.chapter||"Not specified")+". Question: "+q.question+". Options: "+(q.options||[]).map(function(o,i){return String.fromCharCode(65+i)+") "+o}).join(" | ")+". Student selected: "+formatAnswer(q,picked)+". Correct answer: "+formatAnswer(q,q.answer)+". Source explanation if present: "+(q.explanation||"None supplied")+". Explain why the student's choice is wrong, why the correct answer is right, show calculations/formula or concept steps where relevant, and point out the exam trap. Do not invent source facts. If the QB answer or question appears inconsistent, explicitly say so and explain the uncertainty rather than forcing an answer. Keep the explanation clear and tailored to this exact MCQ.";
  try{
-  var answer=await rkAI([{role:"system",content:"You are RK AI Study Buddy, an expert and careful ICAP CA-PRC tutor. Explain the exact MCQ below in plain, readable language. Show calculation steps and formula substitutions where relevant. Do not fabricate ICAP citations or pretend uncertain QB keys are correct. If data is missing or the answer key seems inconsistent, state that clearly. Be concise but genuinely teach the concept."},{role:"user",content:prompt}]);
-  target.innerHTML='<div class="inline-ai-heading">✦ RK AI STUDY BUDDY · EXPLANATION</div><div class="inline-ai-answer">'+esc(answer)+'</div>';
+  var answer=await rkAI([{role:"system",content:"You are RK AI Study Buddy, an expert and careful ICAP CA-PRC tutor. Explain the exact MCQ below in plain, readable language. Format every mathematical expression using readable LaTeX: use \frac{numerator}{denominator} for fractions, x^{2} for powers, x_{1} for subscripts, \sqrt{...} for roots, and \times or \div for operations. Put important formulas on their own line when useful. Use short headings, numbered steps and light prose. Show formula substitutions and calculations. Do not use raw code blocks or ASCII slash fractions when a proper fraction is possible. Do not fabricate ICAP citations or pretend uncertain QB keys are correct. If data is missing or the answer key seems inconsistent, state that clearly. Be concise but genuinely teach the concept."},{role:"user",content:prompt}]);
+  target.innerHTML='<div class="inline-ai-heading">✦ RK AI STUDY BUDDY · EXPLANATION</div><div class="inline-ai-answer study-ai-text">'+formatStudyAI(answer)+'</div>';
   if(button){button.textContent="Explanation ready";button.disabled=true}
  }catch(e){
   target.innerHTML='<div class="inline-ai-status">Could not load the AI explanation: '+esc(e.message||"Please try again.")+'</div>';
