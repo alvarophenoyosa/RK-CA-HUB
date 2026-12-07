@@ -588,7 +588,7 @@ function unpackQuestionRows(data,expectedSubject,sourceText){
   var questionText=String(q.question).trim();
   // Reject extracted study-text/chapter dumps that were accidentally parsed as one MCQ.
   // Long case-based MCQs remain valid unless they contain unmistakable textbook section markers.
-  var chapterMarkers=(questionText.match(/\\b(?:SELF[- ]TEST|LEARNING OUTCOMES|DATA ORGANIZATION AND SUMMARY|GRAPHICAL REPRESENTATION OF DATA|QUALITY OF DATA|METHODS OF COLLECTING PRIMARY DATA)\\b/gi)||[]).length;
+  var chapterMarkers=(questionText.match(/\b(?:SELF[- ]TEST|LEARNING OUTCOMES|DATA ORGANIZATION AND SUMMARY|GRAPHICAL REPRESENTATION OF DATA|QUALITY OF DATA|METHODS OF COLLECTING PRIMARY DATA)\b/gi)||[]).length;
   if(questionText.length>1200&&(chapterMarkers>=1||questionText.length>6000))return;
   var answer=Array.isArray(q.answer)?q.answer.map(Number):Number(q.answer),multi=!!q.multiSelect||Array.isArray(answer);
   if(multi&&!Array.isArray(answer))answer=[answer];
