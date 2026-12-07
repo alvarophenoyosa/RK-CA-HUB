@@ -483,21 +483,27 @@ function showAuthGate(message){var old=document.getElementById("accountGate");if
 function updateAccountMode(){var up=accountMode==="signup",n=document.getElementById("accountNameField");if(!n)return;n.style.display=up?"flex":"none";document.getElementById("accountName").required=up;document.getElementById("accountTitle").textContent=up?"Create your account":"Welcome back";document.getElementById("accountSubtitle").textContent=up?"One account keeps your study progress, tests and mistakes together across devices.":"Sign in to continue your saved CA-PRC preparation.";document.getElementById("accountSubmit").textContent=up?"Create account →":"Sign in →";document.getElementById("accountPassword").autocomplete=up?"new-password":"current-password";document.getElementById("accountSwitchText").textContent=up?"Already have an account?":"New here?";document.getElementById("accountSwitch").textContent=up?"Sign in":"Create account";document.getElementById("accountForgotWrap").style.display=up?"none":"block"}
 function setAccountMessage(msg,bad){var n=document.getElementById("accountMessage");if(n){n.textContent=msg;n.style.color=bad?"#ff9baa":"#a6b8d8"}}
 async function submitAccount(e){
- e.preventDefault();var b=document.getElementById("accountSubmit");b.disabled=true;
+ e.preventDefault();var b=document.getElementById("accountSubmit"),stage="initializing";
+ b.disabled=true;
  try{
+  stage="connecting to Supabase Auth";
   var c=ensureSupabaseClient(),name=document.getElementById("accountName").value.trim(),email=document.getElementById("accountEmail").value.trim(),password=document.getElementById("accountPassword").value,up=accountMode==="signup";
+  stage=up?"creating account with Supabase Auth":"signing in with Supabase Auth";
   var r=up?await c.auth.signUp({email:email,password:password,options:{data:{full_name:name,name:name}}}):await c.auth.signInWithPassword({email:email,password:password});
   if(r.error)throw r.error;
   if(up&&!r.data.session){accountMode="login";updateAccountMode();setAccountMessage("Account created. Confirm your email using the link we sent, then sign in here.");return}
   cloudSync.user=r.data.user||null;if(!cloudSync.user)throw new Error("Sign-in completed but no user session was returned.");
   cloudSync.status="Signed in";cloudSync.lastError="";
+  stage="loading this account's saved study data";
   state=loadState();
+  stage="verifying account access";
   await enterAccountApp(true);
   if(up&&name&&cloudSync.user){state.profile.name=name;saveState()}
  }catch(x){
-  var authErr=String(x.message||"");
+  var authErr=String(x&&x.message||"Unknown error"),isFetch=!!(x&&((x.name==="TypeError"&&/fetch/i.test(authErr))||/failed to fetch|networkerror|load failed/i.test(authErr)));
+  console.error("RK-CA-HUB account flow failed",{stage:stage,name:x&&x.name||"",message:authErr,code:x&&x.code||"",status:x&&x.status||""});
   if(/email rate limit exceeded|over_email_send_rate_limit/i.test(authErr)){accountMode="login";updateAccountMode();setAccountMessage("Supabase email sending limit has been reached. If your account already exists, use Sign in with your existing email and password.",true)}
-  else if(x&&((x.name==="TypeError"&&/fetch/i.test(authErr))||/failed to fetch|networkerror|load failed/i.test(authErr)))setAccountMessage("Connection to the account server failed. Check your internet, then tap Sign in again. Your account and study data are unchanged.",true);
+  else if(isFetch)setAccountMessage("Connection failed while "+stage+". This is not a password error. Please retry once; if it repeats, send the exact stage shown here to Admin: "+stage+".",true);
   else setAccountMessage(authErr||"Could not sign in. Please try again.",true)
  }finally{b.disabled=false}
 }
